@@ -1010,6 +1010,7 @@ static struct led_trigger mt6370_pmu_led_trigger2[] = {
 	},
 };
 /* 6372 end */
+static int mt6370_pmu_led_change_mode(struct led_classdev *led_cdev, int mode);
 static void mt6370_pmu_led_bright_set(struct led_classdev *led_cdev,
 	enum led_brightness bright)
 {
@@ -1058,6 +1059,10 @@ static void mt6370_pmu_led_bright_set(struct led_classdev *led_cdev,
 					 (bright > 0) ? en_mask : ~en_mask);
 	if (ret < 0)
 		dev_err(led_cdev->dev, "update enable bit fail\n");
+	/* back to steady light, or the next colour keeps blinking */
+	ret = mt6370_pmu_led_change_mode(led_cdev, MT6370_PMU_LED_REGMODE);
+	if (ret < 0)
+		dev_err(led_cdev->dev, "%s: change mode fail\n", __func__);
 }
 
 static enum led_brightness mt6370_pmu_led_bright_get(
@@ -1180,7 +1185,6 @@ static inline int mt6370_pmu_led_config_pwm(struct led_classdev *led_cdev,
 	return 0;
 }
 
-static int mt6370_pmu_led_change_mode(struct led_classdev *led_cdev, int mode);
 static int mt6370_pmu_led_blink_set(struct led_classdev *led_cdev,
 	unsigned long *delay_on, unsigned long *delay_off)
 {

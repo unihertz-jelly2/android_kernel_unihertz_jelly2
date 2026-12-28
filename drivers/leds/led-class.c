@@ -74,6 +74,44 @@ static ssize_t max_brightness_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(max_brightness);
 
+/*
+ * Both blink times in one write. The MediaTek lights HAL uses this node
+ * instead of the timer trigger's delay_on and delay_off.
+ */
+static ssize_t delay_on_off_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+
+	return sprintf(buf, "%lu %lu\n", led_cdev->blink_delay_on,
+		       led_cdev->blink_delay_off);
+}
+
+static ssize_t delay_on_off_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t size)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	unsigned int on, off;
+	ssize_t ret = size;
+
+	if (sscanf(buf, "%u %u", &on, &off) != 2)
+		return -EINVAL;
+
+	mutex_lock(&led_cdev->led_access);
+	if (led_sysfs_is_disabled(led_cdev)) {
+		ret = -EBUSY;
+		goto unlock;
+	}
+	led_cdev->blink_delay_on = on;
+	led_cdev->blink_delay_off = off;
+	led_blink_set(led_cdev, &led_cdev->blink_delay_on,
+		      &led_cdev->blink_delay_off);
+unlock:
+	mutex_unlock(&led_cdev->led_access);
+	return ret;
+}
+static DEVICE_ATTR_RW(delay_on_off);
+
 #ifdef CONFIG_LEDS_TRIGGERS
 static DEVICE_ATTR(trigger, 0644, led_trigger_show, led_trigger_store);
 static struct attribute *led_trigger_attrs[] = {
@@ -88,6 +126,7 @@ static const struct attribute_group led_trigger_group = {
 static struct attribute *led_class_attrs[] = {
 	&dev_attr_brightness.attr,
 	&dev_attr_max_brightness.attr,
+	&dev_attr_delay_on_off.attr,
 	NULL,
 };
 
