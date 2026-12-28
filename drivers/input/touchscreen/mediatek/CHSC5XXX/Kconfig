@@ -1,0 +1,8 @@
+#
+# ChipSemi CHSC5XXX touchscreen (Unihertz Jelly 2, later hardware revision)
+#
+config TOUCHSCREEN_MTK_CHSC5XXX
+	bool "ChipSemi CHSC5XXX for MediaTek package"
+	default n
+	help
+	  Say Y here if you have a ChipSemi CHSC5XXX touch panel.

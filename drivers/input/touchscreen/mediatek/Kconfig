@@ -67,6 +67,7 @@ config TOUCHSCREEN_MTK_GT1151
 	  module will be called.
 
 source "drivers/input/touchscreen/mediatek/GT1151/Kconfig"
+source "drivers/input/touchscreen/mediatek/CHSC5XXX/Kconfig"
 
 config TOUCHSCREEN_MTK_GSLX680
 	bool "gslX680 for Mediatek package"
