@@ -13,3 +13,4 @@
 
 obj-$(CONFIG_NFC_CHIP_SUPPORT) += st21nfc/
 obj-$(CONFIG_NFC_ST54_SPI)     += st54spi.o
+obj-$(CONFIG_TMS_THN31_I2C_DEVICES) += thn31/

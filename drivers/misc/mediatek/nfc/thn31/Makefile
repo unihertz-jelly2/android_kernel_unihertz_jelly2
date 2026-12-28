@@ -1,0 +1,1 @@
+obj-$(CONFIG_TMS_THN31_I2C_DEVICES)	+= thn31.o

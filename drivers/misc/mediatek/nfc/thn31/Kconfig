@@ -1,0 +1,7 @@
+config TMS_THN31_I2C_DEVICES
+	bool "TMS THN31 NFC controller (I2C)"
+	depends on I2C
+	default n
+	help
+	  NXP PN553 compatible NFC controller used in later Unihertz Jelly 2
+	  hardware revisions. Creates /dev/pn553.

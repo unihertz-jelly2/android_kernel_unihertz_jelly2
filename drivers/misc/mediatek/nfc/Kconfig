@@ -24,3 +24,5 @@ config MTK_NFC_CLKBUF_ENABLE
 	help
           Enable clock buffer from PMIC for NFC.
 
+
+source "drivers/misc/mediatek/nfc/thn31/Kconfig"
