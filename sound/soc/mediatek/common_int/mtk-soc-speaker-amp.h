@@ -39,5 +39,8 @@ int mtk_spk_get_type(void);
 int mtk_spk_update_dai_link(struct snd_soc_dai_link *mtk_spk_dai_link,
 			    struct platform_device *pdev);
 
+int mtk_fs16xx_i2c_add(struct i2c_client *client);
+void mtk_fs16xx_i2c_del(struct i2c_client *client);
+
 #endif
 

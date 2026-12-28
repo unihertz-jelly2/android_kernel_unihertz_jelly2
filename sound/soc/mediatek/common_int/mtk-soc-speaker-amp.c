@@ -88,6 +88,10 @@ static int mtk_spk_i2c_probe(struct i2c_client *client,
 		break;
 	}
 
+	/* the vendor library drives the FS16xx amplifier from user space */
+	if (mtk_spk_type == MTK_SPK_NOT_SMARTPA)
+		mtk_fs16xx_i2c_add(client);
+
 	return ret;
 }
 
@@ -97,6 +101,7 @@ static int mtk_spk_i2c_remove(struct i2c_client *client)
 
 	if (mtk_spk_list[mtk_spk_type].i2c_remove)
 		mtk_spk_list[mtk_spk_type].i2c_remove(client);
+	mtk_fs16xx_i2c_del(client);
 
 	return 0;
 }
