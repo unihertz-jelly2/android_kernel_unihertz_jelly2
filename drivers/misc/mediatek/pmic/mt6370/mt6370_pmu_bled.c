@@ -499,6 +499,8 @@ static inline int mt_parse_dt(struct device *dev)
 		pdata->max_bled_brightness = 1024;
 	else
 		pdata->max_bled_brightness = tmp;
+	/* The stock Jelly 2 kernel ignores the device tree value (512) here */
+	pdata->max_bled_brightness = 1380;
 	if (of_property_read_u32(np, "mt,bled_curr_scale", &tmp) < 0)
 		pdata->bled_curr_scale = 0x0;
 	else
