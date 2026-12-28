@@ -20,6 +20,7 @@
 #include <linux/slab.h>
 #include <linux/kthread.h>
 #include <linux/input.h>
+#include <linux/workqueue.h>
 
 #include "tchbst.h"
 #include "boost_ctrl.h"
@@ -30,12 +31,14 @@
 #define MAX_CORE (8)
 #define MAX_FREQ (20000000)
 #define TARGET_CORE (-1)
-#define TARGET_FREQ (1183000)
+#define TARGET_FREQ (1500000)		/* floor while a finger is down */
+#define KICK_FREQ (1846000)		/* floor right after touch down/up */
+#define KICK_DOWN_MS (300)
+#define KICK_UP_MS (400)		/* fling and closing animations */
+#define HOLD_MAX_MS (10000)		/* in case a release gets lost */
 
 struct boost {
 	spinlock_t touch_lock;
-	wait_queue_head_t wq;
-	struct task_struct *thread;
 	int touch_event;
 	atomic_t event;
 };
@@ -63,45 +66,57 @@ int ktch_get_target_freq(void)
 void set_freq(int enable, int core, int freq)
 {
 	struct ppm_limit_data freq_to_set[perfmgr_clusters];
-	int i, targetclu;
-
-	targetclu = get_min_clstr_cap();
+	int i;
 
 	for (i = 0 ; i < perfmgr_clusters ; i++) {
-		freq_to_set[i].min = -1;
+		freq_to_set[i].min = enable ? freq : -1;
 		freq_to_set[i].max = -1;
 	}
-
-	if (enable)
-		freq_to_set[targetclu].min = freq;
 
 	update_userlimit_cpu_freq(CPU_KIR_PERFTOUCH,
 			perfmgr_clusters, freq_to_set);
 }
 
-static int ktchboost_thread(void *ptr)
+/*
+ * LineageOS has none of the MediaTek framework hooks that tell the kernel
+ * about touches, so do it here: a short kick on touch down and up, a lower
+ * floor while the finger stays, nothing otherwise.
+ */
+enum { KTCH_OFF, KTCH_KICK, KTCH_HOLD };
+static int ktch_state;			/* only used by the work */
+static int ktch_kick_freq = KICK_FREQ;
+
+static void ktch_work_fn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(ktch_work, ktch_work_fn);
+
+static void ktch_work_fn(struct work_struct *work)
 {
-	int event, core, freq;
 	unsigned long flags;
+	int down, freq, next = 0;
 
-	set_user_nice(current, -10);
+	spin_lock_irqsave(&ktchboost.touch_lock, flags);
+	down = ktchboost.touch_event;
+	freq = ktch_mgr_freq;
+	spin_unlock_irqrestore(&ktchboost.touch_lock, flags);
 
-	while (!kthread_should_stop()) {
-
-		while (!atomic_read(&ktchboost.event))
-			wait_event(ktchboost.wq, atomic_read(&ktchboost.event));
-		atomic_dec(&ktchboost.event);
-
-		spin_lock_irqsave(&ktchboost.touch_lock, flags);
-		event = ktchboost.touch_event;
-		core = ktch_mgr_core;
-		freq = ktch_mgr_freq;
-		spin_unlock_irqrestore(&ktchboost.touch_lock, flags);
-		pr_debug("%s\n", __func__);
-		set_freq(event, core, freq);
-
+	if (atomic_xchg(&ktchboost.event, 0)) {
+		if (ktch_state != KTCH_KICK)
+			set_freq(1, 0, ktch_kick_freq);
+		ktch_state = KTCH_KICK;
+		next = down ? KICK_DOWN_MS : KICK_UP_MS;
+	} else if (ktch_state == KTCH_KICK && down) {
+		set_freq(1, 0, freq);
+		ktch_state = KTCH_HOLD;
+		next = HOLD_MAX_MS;
+	} else if (ktch_state != KTCH_OFF) {
+		set_freq(0, 0, 0);
+		ktch_state = KTCH_OFF;
 	}
-	return 0;
+
+	/* does nothing if a new touch has queued the work already */
+	if (next)
+		queue_delayed_work(system_highpri_wq, &ktch_work,
+				   msecs_to_jiffies(next));
 }
 
 static ssize_t perfmgr_tb_enable_write(struct file *filp, const char *ubuf,
@@ -280,8 +295,8 @@ static void dbs_input_event(struct input_handle *handle, unsigned int type,
 		ktchboost.touch_event = value;
 		spin_unlock_irqrestore(&ktchboost.touch_lock, flags);
 
-		atomic_inc(&ktchboost.event);
-		wake_up(&ktchboost.wq);
+		atomic_set(&ktchboost.event, 1);
+		mod_delayed_work(system_highpri_wq, &ktch_work, 0);
 	}
 }
 
@@ -378,13 +393,7 @@ int init_ktch(struct proc_dir_entry *parent)
 		pr_debug("tbclstr_dir not create\n");
 
 	spin_lock_init(&ktchboost.touch_lock);
-	init_waitqueue_head(&ktchboost.wq);
 	atomic_set(&ktchboost.event, 0);
-	ktchboost.thread = (struct task_struct *)kthread_run(ktchboost_thread,
-			&ktchboost, "touch_boost");
-	if (IS_ERR(ktchboost.thread))
-		return -EINVAL;
-
 	handle = input_register_handler(&dbs_input_handler);
 
 	return 0;
@@ -394,7 +403,10 @@ int ktch_suspend(void)
 {
 	/*pr_debug(TAG"perfmgr_touch_suspend\n");*/
 
+	cancel_delayed_work_sync(&ktch_work);
+	atomic_set(&ktchboost.event, 0);
 	set_freq(0, 0, 0);
+	ktch_state = KTCH_OFF;
 
 	return 0;
 }
