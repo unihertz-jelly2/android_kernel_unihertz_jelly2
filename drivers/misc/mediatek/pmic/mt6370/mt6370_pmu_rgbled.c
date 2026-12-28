@@ -77,7 +77,10 @@ static const u8 rgbled_init_data[] = {
 	0x52, /* MT6370_PMU_REG_RGB3TR: 0x8F */
 	0x25, /* MT6370_PMU_REG_RGB3TF: 0x90 */
 	0x11, /* MT6370_PMU_REG_RGB3TONTOFF: 0x91 */
-	0x60, /* MT6370_PMU_REG_RGBCHRINDDIM: 0x92 */
+	/* bit 7: software control, as in the stock Jelly 2 kernel; without it the
+	 * charger blinks its own (red) indicator over the LED set by Android
+	 */
+	0xE0, /* MT6370_PMU_REG_RGBCHRINDDIM: 0x92 */
 	0x07, /* MT6370_PMU_REG_RGBCHRINDCTRL: 0x93 */
 	0x52, /* MT6370_PMU_REG_RGBCHRINDTR: 0x94 */
 	0x25, /* MT6370_PMU_REG_RGBCHRINDTF: 0x95 */
