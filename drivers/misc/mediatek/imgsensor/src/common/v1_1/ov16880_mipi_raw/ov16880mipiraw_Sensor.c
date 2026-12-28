@@ -115,8 +115,8 @@ static struct imgsensor_info_struct imgsensor_info = {
 		.framelength = 3824,
 		.startx = 0,
 		.starty = 0,
-		.grabwindow_width = 4672,
-		.grabwindow_height = 3504,
+		.grabwindow_width = 4272,
+		.grabwindow_height = 2404,
 		.mipi_data_lp2hs_settle_dc = 105,	/* unit , ns */
 		.mipi_pixel_rate = 590000000,
 		.max_framerate = 300,
@@ -146,10 +146,10 @@ static struct imgsensor_info_struct imgsensor_info = {
 		.max_framerate = 1200,
 		},
 
-	.margin = 16,		/* sensor framelength & shutter margin */
+	.margin = 8,		/* sensor framelength & shutter margin */
 	.min_shutter = 0x4,	/* min shutter */
 	/* max framelength by sensor register's limitation */
-	.max_frame_length = 0x7ff0,
+	.max_frame_length = 0x7fff,
 	.ae_shut_delay_frame = 0,
 	/* shutter delay frame for AE cycle,
 	 * 2 frame with ispGain_delay-shut_delay=2-0=2
@@ -414,9 +414,9 @@ static void set_shutter(kal_uint16 shutter)
 	/* write_cmos_sensor(0x3501, (shutter >> 4) & 0xFF); */
 	/* write_cmos_sensor(0x3500, (shutter >> 12) & 0x0F); */
 
-	write_cmos_sensor(0x3500, (shutter >> 12) & 0x0F);
-	write_cmos_sensor(0x3501, (shutter >> 4) & 0xFF);
-	write_cmos_sensor(0x3502, (shutter << 4) & 0xF0);
+	/* OV16880 takes whole lines (stock driver), not OV13855's 1/16 lines */
+	write_cmos_sensor(0x3502, shutter & 0xFF);
+	write_cmos_sensor(0x3501, (shutter >> 8) & 0x7F);
 	LOG_INF("Exit! shutter =%d, framelength =%d\n",
 		shutter, imgsensor.frame_length);
 
@@ -501,9 +501,9 @@ static void set_shutter_frame_length(kal_uint16 shutter,
 	/* write_cmos_sensor(0x3501, (shutter >> 4) & 0xFF); */
 	/* write_cmos_sensor(0x3500, (shutter >> 12) & 0x0F); */
 
-	write_cmos_sensor(0x3500, (shutter >> 12) & 0x0F);
-	write_cmos_sensor(0x3501, (shutter >> 4) & 0xFF);
-	write_cmos_sensor(0x3502, (shutter << 4) & 0xF0);
+	/* OV16880 takes whole lines (stock driver), not OV13855's 1/16 lines */
+	write_cmos_sensor(0x3502, shutter & 0xFF);
+	write_cmos_sensor(0x3501, (shutter >> 8) & 0x7F);
 	LOG_INF("Exit! shutter =%d, framelength =%d\n",
 		shutter, imgsensor.frame_length);
 
@@ -513,11 +513,13 @@ static kal_uint16 gain2reg(const kal_uint16 gain)
 {
 	kal_uint16 iReg = 0x0000;
 
-	iReg = gain * 2;
-	if (iReg > 0x7c0)
-		iReg = 0x7c0;	/* max sensor gain = 15.5x */
+	iReg = gain / 4;	/* BASEGAIN 64 -> 0x10 = 1x, as in stock */
+	if (iReg < 0x10)
+		iReg = 0x10;
+	if (iReg > 0xf8)
+		iReg = 0xf8;	/* max sensor gain = 15.5x */
 
-	return iReg;		/* ov13855. sensorGlobalGain */
+	return iReg;
 }
 
 /*
@@ -546,8 +548,8 @@ static kal_uint16 set_gain(kal_uint16 gain)
 	spin_unlock(&imgsensor_drv_lock);
 	LOG_INF("gain = %d , reg_gain = 0x%x\n ", gain, reg_gain);
 
-	write_cmos_sensor(0x3508, reg_gain >> 8);
-	write_cmos_sensor(0x3509, reg_gain & 0xFF);
+	write_cmos_sensor(0x350a, reg_gain >> 8);
+	write_cmos_sensor(0x350b, reg_gain & 0xFF);
 
 	return gain;
 }				/*    set_gain  */
@@ -1016,180 +1018,20 @@ static void capture_setting(kal_uint16 currefps)
 
 static void normal_video_setting(kal_uint16 currefps)
 {
-	LOG_INF("E! currefps:%d\n", currefps);
-	write_cmos_sensor(0x0100, 0x00);
-	mdelay(1);
-	write_cmos_sensor(0x0303, 0x00);
-	write_cmos_sensor(0x3501, 0x80);
-	write_cmos_sensor(0x3662, 0x12);
-	write_cmos_sensor(0x3714, 0x24);
-	write_cmos_sensor(0x3737, 0x04);
-	write_cmos_sensor(0x3739, 0x12);
-	write_cmos_sensor(0x37c2, 0x04);
-	write_cmos_sensor(0x37d9, 0x0c);
-	write_cmos_sensor(0x37e3, 0x04);
-	write_cmos_sensor(0x37e4, 0x26);
-	write_cmos_sensor(0x37e6, 0x04);
-	write_cmos_sensor(0x3801, 0x00);
-	write_cmos_sensor(0x3802, 0x00);
-	write_cmos_sensor(0x3803, 0x08);
-	write_cmos_sensor(0x3805, 0x9f);
-	write_cmos_sensor(0x3806, 0x0c);
-	write_cmos_sensor(0x3807, 0x57);
-	write_cmos_sensor(0x3808, 0x10);
-	write_cmos_sensor(0x3809, 0x80);
-	write_cmos_sensor(0x380a, 0x0c);
-	write_cmos_sensor(0x380b, 0x40);
-	write_cmos_sensor(0x380c, 0x04);
-	write_cmos_sensor(0x380d, 0x62);
-	write_cmos_sensor(0x380e, 0x0c);
-	write_cmos_sensor(0x380f, 0x8e);
-	write_cmos_sensor(0x3811, 0x10);
-	write_cmos_sensor(0x3813, 0x08);
-	write_cmos_sensor(0x3814, 0x01);
-	write_cmos_sensor(0x3816, 0x01);
-	write_cmos_sensor(0x3820, 0xa8);
-	write_cmos_sensor(0x3826, 0x11);
-	write_cmos_sensor(0x3827, 0x1c);
-	write_cmos_sensor(0x3829, 0x03);
-	write_cmos_sensor(0x4009, 0x0f);
-	write_cmos_sensor(0x4050, 0x04);
-	write_cmos_sensor(0x4051, 0x0b);
-	write_cmos_sensor(0x4837, 0x0e);
-	write_cmos_sensor(0x4902, 0x01);
-	/* write_cmos_sensor(0x0100, 0x01); */
-
-	/*update sensor PLL1 clock*/
-	/*MIP_PCLK:141M MIPI_PHY_CLK:1128Mbps SCLK:112.8M*/
-	write_cmos_sensor(0x0302, 0x5e);
-	write_cmos_sensor(0x4837, 0x0e);
-
-	if (imgsensor.ihdr_en)
-		LOG_INF("imgsensor ihdr enable\n");
-		/* no implementation */
-	else
-		LOG_INF("imgsensor ihdr disable\n");
-		/* no implementation */
-
-	mdelay(20);
+	LOG_INF("E\n");
+	stock_normal_video_setting();
 }
 
 static void hs_video_setting(void)
 {
 	LOG_INF("E\n");
-	write_cmos_sensor(0x0100, 0x00);
-	write_cmos_sensor(0x0303, 0x03);
-	write_cmos_sensor(0x3501, 0x20);
-	write_cmos_sensor(0x3662, 0x08);
-	write_cmos_sensor(0x3714, 0x30);
-	write_cmos_sensor(0x3737, 0x08);
-	write_cmos_sensor(0x3739, 0x20);
-	write_cmos_sensor(0x37c2, 0x2c);
-	write_cmos_sensor(0x37d9, 0x06);
-	write_cmos_sensor(0x37e3, 0x08);
-	write_cmos_sensor(0x37e4, 0x34);
-	write_cmos_sensor(0x37e6, 0x08);
-	write_cmos_sensor(0x3801, 0x40);
-	write_cmos_sensor(0x3802, 0x00);
-	write_cmos_sensor(0x3803, 0x40);
-	write_cmos_sensor(0x3805, 0x5f);
-	write_cmos_sensor(0x3806, 0x0c);
-	write_cmos_sensor(0x3807, 0x5f);
-	write_cmos_sensor(0x3808, 0x04);
-	write_cmos_sensor(0x3809, 0x00);
-	write_cmos_sensor(0x380a, 0x03);
-	write_cmos_sensor(0x380b, 0x00);
-	write_cmos_sensor(0x380c, 0x04);
-	write_cmos_sensor(0x380d, 0x62);
-	write_cmos_sensor(0x380e, 0x03);
-	write_cmos_sensor(0x380f, 0x24);
-	write_cmos_sensor(0x3811, 0x04);
-	write_cmos_sensor(0x3813, 0x04);
-	write_cmos_sensor(0x3814, 0x07);
-	write_cmos_sensor(0x3816, 0x07);
-	write_cmos_sensor(0x3820, 0xac);
-	write_cmos_sensor(0x3826, 0x04);
-	write_cmos_sensor(0x3827, 0x48);
-	write_cmos_sensor(0x3829, 0x03);
-	write_cmos_sensor(0x4009, 0x05);
-	write_cmos_sensor(0x4050, 0x02);
-	write_cmos_sensor(0x4051, 0x05);
-	write_cmos_sensor(0x4837, 0x38);
-	write_cmos_sensor(0x4902, 0x02);
-
-	/*update sensor PLL1 clock*/
-	/*MIP_PCLK:35.25M MIPI_PHY_CLK:282Mbps SCLK:28.2M*/
-	write_cmos_sensor(0x0302, 0x5e);
-	write_cmos_sensor(0x4837, 0x39);
-
-	if (imgsensor.ihdr_en)
-		LOG_INF("imgsensor ihdr enable\n");
-		/* no implementation */
-	else
-		LOG_INF("imgsensor ihdr disable\n");
-		/* no implementation */
-
-	mdelay(10);
+	stock_hs_video_setting();
 }
 
 static void slim_video_setting(void)
 {
-	LOG_INF("E");
-	write_cmos_sensor(0x0100, 0x00);
-	mdelay(1);
-	write_cmos_sensor(0x0303, 0x01);
-	write_cmos_sensor(0x3501, 0x40);
-	write_cmos_sensor(0x3662, 0x10);
-	write_cmos_sensor(0x3714, 0x28);
-	write_cmos_sensor(0x3737, 0x08);
-	write_cmos_sensor(0x3739, 0x20);
-	write_cmos_sensor(0x37c2, 0x14);
-	write_cmos_sensor(0x37d9, 0x0c);
-	write_cmos_sensor(0x37e3, 0x08);
-	write_cmos_sensor(0x37e4, 0x34);
-	write_cmos_sensor(0x37e6, 0x08);
-
-	/* crop */
-	write_cmos_sensor(0x3801, 0x00);
-	write_cmos_sensor(0x3803, 0x08);
-	write_cmos_sensor(0x3805, 0x9f);
-	write_cmos_sensor(0x3807, 0x4f);
-	write_cmos_sensor(0x3808, 0x08);
-	write_cmos_sensor(0x3809, 0x40);
-	write_cmos_sensor(0x380a, 0x06);
-	write_cmos_sensor(0x380b, 0x20);
-	write_cmos_sensor(0x380c, 0x04);
-	write_cmos_sensor(0x380d, 0x62);
-	write_cmos_sensor(0x380e, 0x0c);
-	write_cmos_sensor(0x380f, 0x8e);
-	write_cmos_sensor(0x3811, 0x08);
-	write_cmos_sensor(0x3813, 0x02);
-	write_cmos_sensor(0x3814, 0x03);
-	write_cmos_sensor(0x3816, 0x03);
-	write_cmos_sensor(0x3820, 0xab);
-	write_cmos_sensor(0x3826, 0x04);
-	write_cmos_sensor(0x3827, 0x90);
-	write_cmos_sensor(0x3829, 0x07);
-	write_cmos_sensor(0x4009, 0x0d);
-	write_cmos_sensor(0x4050, 0x04);
-	write_cmos_sensor(0x4051, 0x0b);
-	write_cmos_sensor(0x4837, 0x1c);
-	write_cmos_sensor(0x4902, 0x01);
-
-	/*update sensor PLL1 clock*/
-	/*MIP_PCLK:70.5M MIPI_PHY_CLK:564Mbps SCLK:56.4M*/
-	write_cmos_sensor(0x0302, 0x5e);
-	write_cmos_sensor(0x4837, 0x1c);
-
-	if (imgsensor.ihdr_en)
-		LOG_INF("imgsensor ihdr enable\n");
-		/* no implementation */
-	else
-		LOG_INF("imgsensor ihdr disable\n");
-		/* no implementation */
-
-	mdelay(10);
-
+	LOG_INF("E\n");
+	stock_hs_video_setting();
 }
 
 /*
