@@ -15,6 +15,7 @@
 #include <mt-plat/mtk_boot.h>
 #include <mtk_gauge_class.h>
 #include <mtk_battery_internal.h>
+#include <linux/power/oz8806_battery.h>
 
 
 #if (CONFIG_MTK_GAUGE_VERSION != 30)
@@ -96,7 +97,10 @@ signed int battery_get_bat_current_mA(void)
 signed int battery_get_soc(void)
 {
 	struct mtk_battery *gm = get_mtk_battery();
+	struct oz8806_reading oz;
 
+	if (!oz8806_battery_read(&oz))
+		return oz.capacity;
 	if (gm != NULL)
 		return gm->soc;
 	else
@@ -108,12 +112,15 @@ signed int battery_get_uisoc(void)
 	int boot_mode = get_boot_mode();
 
 	struct mtk_battery *gm = get_mtk_battery();
+	struct oz8806_reading oz;
 
 	if ((boot_mode == META_BOOT) ||
 		(boot_mode == ADVMETA_BOOT) ||
 		(boot_mode == FACTORY_BOOT) ||
 		(boot_mode == ATE_FACTORY_BOOT))
 		return 75;
+	if (!oz8806_battery_read(&oz))
+		return oz.capacity;
 	if (gm != NULL)
 		return gm->ui_soc;
 	else
@@ -122,7 +129,15 @@ signed int battery_get_uisoc(void)
 
 signed int battery_get_bat_temperature(void)
 {
-	/* TODO */
+	struct oz8806_reading oz;
+
+	/*
+	 * As in the stock Jelly 2 kernel: the pack's thermistor is wired to the
+	 * OZ8806. The PMIC input reads about 25 C whatever the pack does, which
+	 * leaves the charger without its temperature limits.
+	 */
+	if (!oz8806_battery_read(&oz))
+		return oz.temp_dc / 10;
 	if (is_battery_init_done())
 		return force_get_tbat(true);
 	else
