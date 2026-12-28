@@ -751,9 +751,16 @@ static int snd_pcm_hw_params(struct snd_pcm_substream *substream,
 	if (runtime->dma_area && !substream->ops->copy_user) {
 		size_t size = runtime->dma_bytes;
 
-		if (runtime->info & SNDRV_PCM_INFO_MMAP)
+		/*
+		 * MediaTek drivers set dma_area by hand (dma_buffer_p is NULL)
+		 * and may point it at the on-chip audio SRAM. That is device
+		 * memory: memset() uses DC ZVA there and oopses, and rounding
+		 * up to a page would run over the next SRAM block.
+		 */
+		if (runtime->dma_buffer_p &&
+		    (runtime->info & SNDRV_PCM_INFO_MMAP))
 			size = PAGE_ALIGN(size);
-		memset(runtime->dma_area, 0, size);
+		memset_io((void __iomem *)runtime->dma_area, 0, size);
 	}
 
 	snd_pcm_timer_resolution_change(substream);
