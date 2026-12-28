@@ -103,10 +103,11 @@
 //#endif /* OPLUS_FEATURE_NFC_BRING_UP */
 
 //#ifdef OPLUS_FEATURE_NFC_BRING_UP
-//Rewmove for : remove VEN_ALWAYS_ON
+/* Jelly 2: the SIM cards are only visible to the modem while this chip is
+ * powered, so VEN has to be high from boot on, as in the stock kernel. */
 /* VEN is kept ON all the time if you define the macro VEN_ALWAYS_ON.
 Used for SN100 usecases */
-//#define VEN_ALWAYS_ON
+#define VEN_ALWAYS_ON
 /* Macro added to disable SVDD power toggling */
 /* #define JCOP_4X_VALIDATION */
 //#endif /* OPLUS_FEATURE_NFC_BRING_UP */
@@ -1958,11 +1959,12 @@ static int pn544_probe(struct i2c_client *client,
     pr_info("%s:%d debugxxx", __func__, __LINE__);
     ret = 0;
 #ifdef VEN_ALWAYS_ON
-    msleep(5); /* VBAT--> VDDIO(HIGH) + Guardtime of min 5ms --> VEN(HIGH) */
-    /* VEN toggle(reset) to proceed */
-    gpio_set_value(pn544_dev->ven_gpio, 0);
+    /* reset the chip, with the delays of the stock driver */
     msleep(5);
+    gpio_set_value(pn544_dev->ven_gpio, 0);
+    msleep(10);
     gpio_set_value(pn544_dev->ven_gpio, 1);
+    msleep(50);
 #endif
 
 #if HWINFO
