@@ -15,6 +15,8 @@
 #include <linux/delay.h>
 #include <linux/i2c.h>
 #include <linux/kernel.h>
+#include <linux/ktime.h>
+#include <linux/math64.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
@@ -50,6 +52,11 @@
 #define OZ8806_POLL_MS		10000
 #define OZ8806_ANCHOR_POLLS	3	/* consecutive polls before re-anchoring */
 #define OZ8806_IDLE_MA		20
+
+/* A full battery stays at 100% on the charger until it is down to this */
+#define OZ8806_HOLD_SOC		95
+/* Then the shown percentage follows the real one, one percent per step */
+#define OZ8806_STEP_MS		20000
 
 struct oz8806_lut {
 	int x;
@@ -94,6 +101,9 @@ struct oz8806 {
 	int temp_dc;	/* tenths of a degree C */
 	int full_polls;
 	int empty_polls;
+	int soc;	/* the percentage shown to user space */
+	s64 soc_ms;	/* boot time of its last step */
+	bool full;	/* full since the last charge, soc may be ahead */
 	bool valid;
 #ifdef CONFIG_BATTERY_OZ8806_MTK_FEED
 	int fed_capacity;	/* last capacity the "battery" supply was told of */
@@ -161,7 +171,49 @@ static int oz8806_wake(struct oz8806 *oz)
 	return 0;
 }
 
-static int oz8806_update(struct oz8806 *oz)
+/*
+ * Once charging has stopped the battery feeds a few mA, and one mAh below the
+ * design capacity already rounds down to 99%. Do not let the percentage (and
+ * the charging LED with it) flip between 99 and 100 on the charger.
+ */
+static void oz8806_update_soc(struct oz8806 *oz, bool plugged)
+{
+	int soc = clamp(oz->car_mah * 100 / OZ8806_DESIGN_MAH, 0, 100);
+	s64 now = ktime_to_ms(ktime_get_boottime());
+	s64 steps;
+
+	if (!oz->valid) {
+		/* first reading: a full battery was full before the reboot too */
+		oz->full = soc >= 99;
+		oz->soc = soc;
+		oz->soc_ms = now;
+	}
+
+	if (soc >= 100)
+		oz->full = true;
+
+	if (oz->full && soc < 100) {
+		if (plugged && soc >= OZ8806_HOLD_SOC) {
+			soc = 100;
+		} else {
+			steps = div_s64(now - oz->soc_ms, OZ8806_STEP_MS);
+			if (soc > 0 && oz->soc - soc > steps) {
+				if (!steps)
+					return;
+				soc = oz->soc - (int)steps;
+			} else {
+				/* the charger may be reported only later in boot */
+				oz->full = soc >= 99;
+			}
+		}
+	}
+
+	WRITE_ONCE(oz->soc, soc);
+	oz->soc_ms = now;
+}
+
+/* plugged: ask for it before taking the lock, it may call back into us */
+static int oz8806_update(struct oz8806 *oz, bool plugged)
 {
 	s16 v, c, car, t;
 	int ret, ntc_mv;
@@ -217,6 +269,7 @@ static int oz8806_update(struct oz8806 *oz)
 		oz->car_mah = OZ8806_DESIGN_MAH;
 	}
 
+	oz8806_update_soc(oz, plugged);
 	oz->valid = true;
 	return 0;
 }
@@ -246,7 +299,7 @@ static void oz8806_seed_car(struct oz8806 *oz)
 
 static int oz8806_capacity(struct oz8806 *oz)
 {
-	return clamp(oz->car_mah * 100 / OZ8806_DESIGN_MAH, 0, 100);
+	return oz->soc;
 }
 
 #ifdef CONFIG_BATTERY_OZ8806_MTK_FEED
@@ -268,7 +321,7 @@ int oz8806_battery_read(struct oz8806_reading *r)
 	if (!READ_ONCE(oz->valid))
 		return -EAGAIN;
 	car = READ_ONCE(oz->car_mah);
-	r->capacity = clamp(car * 100 / OZ8806_DESIGN_MAH, 0, 100);
+	r->capacity = READ_ONCE(oz->soc);
 	r->charge_now_mah = max(car, 0);
 	r->charge_full_mah = OZ8806_DESIGN_MAH;
 	r->temp_dc = READ_ONCE(oz->temp_dc);
@@ -303,9 +356,10 @@ static void oz8806_feed_changed(struct oz8806 *oz)
 static void oz8806_work(struct work_struct *work)
 {
 	struct oz8806 *oz = container_of(work, struct oz8806, work.work);
+	bool plugged = power_supply_is_system_supplied() > 0;
 
 	mutex_lock(&oz->lock);
-	oz8806_update(oz);
+	oz8806_update(oz, plugged);
 	mutex_unlock(&oz->lock);
 
 	oz8806_feed_changed(oz);
@@ -411,6 +465,7 @@ static int oz8806_probe(struct i2c_client *client,
 	struct power_supply_config cfg = {};
 	struct oz8806 *oz;
 	int chip_id, ret;
+	bool plugged;
 
 	oz = devm_kzalloc(&client->dev, sizeof(*oz), GFP_KERNEL);
 	if (!oz)
@@ -442,8 +497,9 @@ static int oz8806_probe(struct i2c_client *client,
 	if (IS_ERR(oz->psy))
 		return PTR_ERR(oz->psy);
 
+	plugged = power_supply_is_system_supplied() > 0;
 	mutex_lock(&oz->lock);
-	oz8806_update(oz);
+	oz8806_update(oz, plugged);
 	mutex_unlock(&oz->lock);
 	schedule_delayed_work(&oz->work, msecs_to_jiffies(OZ8806_POLL_MS));
 
